@@ -1,0 +1,45 @@
+name: Stock test kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev \
+            libelf-dev python2 binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            binutils-arm-linux-gnueabi gcc-arm-linux-gnueabi
+          sudo ln -sf /usr/bin/python2 /usr/local/bin/python
+
+      - name: Get Xiaomi kernel source
+        run: git clone --depth=1 -b selene-r-oss-update https://github.com/MiCode/Xiaomi_Kernel_OpenSource kernel
+
+      - name: Get stock compiler (clang r383902)
+        run: |
+          mkdir clang
+          wget -qO- https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/master-kernel-build-2021/clang-r383902.tar.gz | tar -xz -C clang
+          clang/bin/clang --version
+
+      - name: Build
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          mkdir -p kernel/out
+          zcat config.gz > kernel/out/.config
+          cd kernel
+          args=(O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm
+                HOSTCC="gcc -fcommon" CLANG_TRIPLE=aarch64-linux-gnu-
+                CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+          make "${args[@]}" olddefconfig
+          make "${args[@]}" -j"$(nproc)"
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-test-kernel
+          path: kernel/out/arch/arm64/boot/Image.gz
