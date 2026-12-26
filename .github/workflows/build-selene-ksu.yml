@@ -1,0 +1,56 @@
+name: Build selene KernelSU kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential flex libssl-dev \
+            libelf-dev zstd python3 binutils-aarch64-linux-gnu \
+            gcc-aarch64-linux-gnu zip wget curl
+
+      - name: Get kernel source
+        run: git clone --recursive -b phrolova https://github.com/zhuzivq/phrolova_kernel_xiaomi_selene kernel
+
+      - name: Get toolchain
+        working-directory: kernel
+        run: bash <(wget -qO- https://raw.githubusercontent.com/greenforce-project/greenforce_clang/refs/heads/main/get_clang.sh)
+
+      - name: Build
+        working-directory: kernel
+        run: |
+          export PATH="$PWD/greenforce-clang/bin:$PATH"
+          ln -sfn "$(realpath resukisu/kernel)" drivers/kernelsu
+          args="O=out ARCH=arm64 CC=clang HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu-"
+          make $args selene_defconfig
+          make $args -j"$(nproc)"
+
+      - name: Package
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3 ak3
+          cp kernel/out/arch/arm64/boot/Image.gz ak3/
+          cat > ak3/anykernel.sh << 'EOF'
+          properties() { '
+          kernel.string=selene KernelSU
+          do.devicecheck=1
+          device.name1=selene
+          device.name2=selenes
+          '; }
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          . tools/ak3-core.sh;
+          split_boot;
+          flash_boot;
+          EOF
+          rm -rf ak3/.git ak3/.github
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: selene-ksu-AnyKernel3
+          path: ak3/*
