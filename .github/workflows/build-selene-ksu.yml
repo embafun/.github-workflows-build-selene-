@@ -28,6 +28,8 @@ jobs:
           ln -sfn "$(realpath resukisu/kernel)" drivers/kernelsu
           args="O=out ARCH=arm64 CC=clang HOSTCC=gcc CROSS_COMPILE=aarch64-linux-gnu-"
           make $args selene_defconfig
+                    ./scripts/config --file out/.config -d FORTIFY_SOURCE
+          make $args olddefconfig
           make $args -j"$(nproc)"
 
       - name: Package
